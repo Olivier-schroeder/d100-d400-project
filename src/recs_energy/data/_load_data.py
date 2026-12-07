@@ -17,6 +17,14 @@ RECS_CSV_URL = (
 )
 RECS_CSV_FILENAME = "recs2020_public_v7.csv"
 RECS_CSV_SHA256 = "8d5f6d3120d2cbc2535151c7d455e7a536ca9768f773e15edd45932ec38b3592"
+RECS_CODEBOOK_URL = (
+    "https://www.eia.gov/consumption/residential/data/2020/xls/RECS%202020%20Codebook%20for%20"
+    "Public%20File%20-%20v7.xlsx"
+)
+RECS_CODEBOOK_FILENAME = "RECS 2020 Codebook for Public File - v7.xlsx"
+RECS_CODEBOOK_SHA256 = (
+    "747f5a3d39a1f3b34c4f5041a388c556664497bb4c74c5cac71a97f157f0ad07"
+)
 
 
 def _download_file(url: str, destination: Path) -> None:
@@ -105,3 +113,28 @@ def load_data(
 
     _verify_sha256(csv_path, RECS_CSV_SHA256)
     return pd.read_csv(csv_path, low_memory=False)
+
+
+def load_codebook(
+    *, data_dir: Path = RAW_DATA_DIR, force_download: bool = False
+) -> pd.DataFrame:
+    """Load the RECS 2020 public-file codebook.
+
+    Parameters
+    ----------
+    data_dir : pathlib.Path, default=RAW_DATA_DIR
+        Directory where the codebook workbook is stored.
+    force_download : bool, default=False
+        Download the codebook again even if it is already present.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Codebook worksheet with its first title row skipped.
+    """
+    codebook_path = data_dir / RECS_CODEBOOK_FILENAME
+    if force_download or not codebook_path.exists():
+        _download_file(RECS_CODEBOOK_URL, codebook_path)
+
+    _verify_sha256(codebook_path, RECS_CODEBOOK_SHA256)
+    return pd.read_excel(codebook_path, header=1)
