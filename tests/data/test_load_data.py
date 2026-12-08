@@ -20,6 +20,7 @@ CSV_CONTENT = b"SERIAL,VALUE\n1,12\n2,34\n"
 def test_existing_file_downloads_only_when_forced(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    fake_download,
     force_download: bool,
     should_download: bool,
 ) -> None:
@@ -29,12 +30,7 @@ def test_existing_file_downloads_only_when_forced(
         _load_data, "RECS_CSV_SHA256", hashlib.sha256(CSV_CONTENT).hexdigest()
     )
     download_calls: list[tuple[str, Path]] = []
-
-    def fake_download(url: str, destination: Path) -> None:
-        download_calls.append((url, destination))
-        destination.write_bytes(CSV_CONTENT)
-
-    monkeypatch.setattr(_load_data, "_download_file", fake_download)
+    fake_download(CSV_CONTENT, download_calls)
 
     result = load_data(data_dir=tmp_path, force_download=force_download)
 
@@ -44,18 +40,13 @@ def test_existing_file_downloads_only_when_forced(
 
 
 def test_missing_file_downloads_and_loads(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_download
 ) -> None:
     monkeypatch.setattr(
         _load_data, "RECS_CSV_SHA256", hashlib.sha256(CSV_CONTENT).hexdigest()
     )
     download_calls: list[tuple[str, Path]] = []
-
-    def fake_download(url: str, destination: Path) -> None:
-        download_calls.append((url, destination))
-        destination.write_bytes(CSV_CONTENT)
-
-    monkeypatch.setattr(_load_data, "_download_file", fake_download)
+    fake_download(CSV_CONTENT, download_calls)
 
     result = load_data(data_dir=tmp_path)
 
@@ -75,7 +66,7 @@ def test_hash_mismatch_raises_value_error(
 
 
 def test_load_codebook_uses_second_row_as_header(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_download
 ) -> None:
     workbook = BytesIO()
     pd.DataFrame(
@@ -88,10 +79,7 @@ def test_load_codebook_uses_second_row_as_header(
         hashlib.sha256(workbook_content).hexdigest(),
     )
 
-    def fake_download(url: str, destination: Path) -> None:
-        destination.write_bytes(workbook_content)
-
-    monkeypatch.setattr(_load_data, "_download_file", fake_download)
+    fake_download(workbook_content, [])
 
     result = load_codebook(data_dir=tmp_path)
 
@@ -105,13 +93,33 @@ def test_failed_download_preserves_existing_file(
     destination = tmp_path / "dataset.csv"
     destination.write_bytes(b"previous data")
 
-    def fail_download(url: str) -> None:
-        raise URLError("offline")
+    def fail_download(url: str, *, timeout: float) -> None:
+        assert timeout == 30
+        raise ConnectionResetError("connection reset")
 
     monkeypatch.setattr(_load_data, "urlopen", fail_download)
 
     with pytest.raises(URLError, match="Manually download the file"):
         _load_data._download_file("https://example.test/dataset.csv", destination)
 
+    assert destination.read_bytes() == b"previous data"
+    assert list(tmp_path.iterdir()) == [destination]
+
+
+def test_hash_mismatch_does_not_replace_existing_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "dataset.csv"
+    destination.write_bytes(b"previous data")
+    monkeypatch.setattr(
+        _load_data, "urlopen", lambda url, timeout: BytesIO(b"corrupted data")
+    )
+
+    with pytest.raises(ValueError, match="SHA-256 mismatch") as error:
+        _load_data._download_file(
+            "https://example.test/dataset.csv", destination, "0" * 64
+        )
+
+    assert str(destination) in str(error.value)
     assert destination.read_bytes() == b"previous data"
     assert list(tmp_path.iterdir()) == [destination]

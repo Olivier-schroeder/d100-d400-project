@@ -27,7 +27,9 @@ RECS_CODEBOOK_SHA256 = (
 )
 
 
-def _download_file(url: str, destination: Path) -> None:
+def _download_file(
+    url: str, destination: Path, expected_sha256: str | None = None
+) -> None:
     """Download a file atomically to the destination.
 
     Parameters
@@ -36,11 +38,15 @@ def _download_file(url: str, destination: Path) -> None:
         URL of the file to download.
     destination : pathlib.Path
         Local path where the downloaded file will be stored.
+    expected_sha256 : str, optional
+        Expected SHA-256 digest of the downloaded file.
 
     Raises
     ------
     urllib.error.URLError
         If the download fails. The error includes manual-download guidance.
+    ValueError
+        If the downloaded file does not match ``expected_sha256``.
     """
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary_path: Path | None = None
@@ -53,10 +59,12 @@ def _download_file(url: str, destination: Path) -> None:
             delete=False,
         ) as temporary_file:
             temporary_path = Path(temporary_file.name)
-            with urlopen(url) as response:
+            with urlopen(url, timeout=30) as response:
                 shutil.copyfileobj(response, temporary_file)
+        if expected_sha256 is not None:
+            _verify_sha256(temporary_path, expected_sha256, display_path=destination)
         os.replace(temporary_path, destination)
-    except URLError as error:
+    except OSError as error:
         raise URLError(
             f"Could not download {url}. Manually download the file and save it "
             f"to {destination}."
@@ -66,7 +74,9 @@ def _download_file(url: str, destination: Path) -> None:
             temporary_path.unlink(missing_ok=True)
 
 
-def _verify_sha256(path: Path, expected_hash: str) -> None:
+def _verify_sha256(
+    path: Path, expected_hash: str, *, display_path: Path | None = None
+) -> None:
     """Raise an error if a file does not match its expected SHA-256 hash.
 
     Parameters
@@ -75,6 +85,8 @@ def _verify_sha256(path: Path, expected_hash: str) -> None:
         Path to the file to verify.
     expected_hash : str
         Expected SHA-256 digest in hexadecimal form.
+    display_path : pathlib.Path, optional
+        Path to include in a mismatch error instead of the path being read.
 
     Raises
     ------
@@ -86,7 +98,8 @@ def _verify_sha256(path: Path, expected_hash: str) -> None:
 
     if actual_hash != expected_hash:
         raise ValueError(
-            f"SHA-256 mismatch for {path}: expected {expected_hash}, got {actual_hash}."
+            f"SHA-256 mismatch for {display_path or path}: expected {expected_hash}, "
+            f"got {actual_hash}."
         )
 
 
@@ -109,7 +122,7 @@ def load_data(
     """
     csv_path = data_dir / RECS_CSV_FILENAME
     if force_download or not csv_path.exists():
-        _download_file(RECS_CSV_URL, csv_path)
+        _download_file(RECS_CSV_URL, csv_path, RECS_CSV_SHA256)
 
     _verify_sha256(csv_path, RECS_CSV_SHA256)
     return pd.read_csv(csv_path, low_memory=False)
@@ -134,7 +147,7 @@ def load_codebook(
     """
     codebook_path = data_dir / RECS_CODEBOOK_FILENAME
     if force_download or not codebook_path.exists():
-        _download_file(RECS_CODEBOOK_URL, codebook_path)
+        _download_file(RECS_CODEBOOK_URL, codebook_path, RECS_CODEBOOK_SHA256)
 
     _verify_sha256(codebook_path, RECS_CODEBOOK_SHA256)
     return pd.read_excel(codebook_path, header=1)

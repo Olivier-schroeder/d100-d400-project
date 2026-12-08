@@ -1,4 +1,7 @@
-"""Central paths used by the RECS energy project."""
+"""Central paths used by the RECS energy project.
+
+These paths assume the package is installed in editable mode.
+"""
 
 from pathlib import Path
 
