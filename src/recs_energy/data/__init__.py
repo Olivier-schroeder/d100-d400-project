@@ -9,7 +9,7 @@ from recs_energy.data._clean import (
     target_imputed,
 )
 from recs_energy.data._load_data import load_codebook, load_data
-from recs_energy.data._sample_split import TEST_FRACTION, train_test_split
+from recs_energy.data._sample_split import TEST_FRACTION, create_sample_split
 
 __all__ = [
     "CORE_VARIABLES",
@@ -21,5 +21,5 @@ __all__ = [
     "load_codebook",
     "load_data",
     "target_imputed",
-    "train_test_split",
+    "create_sample_split",
 ]
