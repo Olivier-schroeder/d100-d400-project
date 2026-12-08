@@ -6,6 +6,7 @@ from recs_energy.data._clean import (
     RAW_VARIABLES,
     SCREENING_CANDIDATES,
     heating_payer,
+    heating_payer_imputed,
     target_imputed,
 )
 from recs_energy.data._load_data import load_codebook, load_data
@@ -18,6 +19,7 @@ __all__ = [
     "SCREENING_CANDIDATES",
     "TEST_FRACTION",
     "heating_payer",
+    "heating_payer_imputed",
     "load_codebook",
     "load_data",
     "target_imputed",
