@@ -1,5 +1,8 @@
 """Model pipelines for the GLM and LGBM."""
 
+from collections.abc import Mapping, Sequence
+from typing import Any
+
 import pandas as pd
 from glum import (
     ExponentialDispersionModel,
@@ -92,7 +95,7 @@ def build_lgbm_pipeline(objective: str = "tweedie") -> Pipeline:
 
 def tune_pipeline(
     pipeline: Pipeline,
-    param_grid: dict[str, list[object]],
+    param_grid: Mapping[str, Sequence[Any]],
     X: pd.DataFrame,
     y: pd.Series,
 ) -> GridSearchCV:
@@ -123,7 +126,7 @@ def tune_pipeline(
     cv = KFold(n_splits=CV_FOLDS, shuffle=True, random_state=RANDOM_STATE)
     search = GridSearchCV(
         pipeline,
-        param_grid,
+        dict(param_grid),
         scoring=scorer,
         cv=cv,
         n_jobs=-1,
