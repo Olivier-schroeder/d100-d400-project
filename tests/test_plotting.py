@@ -19,46 +19,70 @@ def test_to_million_btu_converts_from_thousand_btu() -> None:
 
 
 @pytest.mark.parametrize(
-    ("log_scale", "expected_xlabel"),
+    ("log_scale", "values"),
     [
-        (False, "Annual energy use (million Btu)"),
-        (True, "log1p annual energy use (million Btu)"),
+        (False, [0.0, 1.0, 3.0]),
+        (True, [1.0, 3.0, 10.0]),
     ],
 )
 def test_plot_target_distribution_returns_labeled_axes(
-    log_scale: bool, expected_xlabel: str
+    log_scale: bool, values: list[float]
 ) -> None:
     figure = Figure()
     FigureCanvasAgg(figure)
     ax = figure.subplots()
 
-    result = plot_target_distribution(
-        pd.Series([0.0, 1.0, 3.0]), ax, log_scale=log_scale
-    )
+    result = plot_target_distribution(pd.Series(values), ax, log_scale=log_scale)
 
     assert isinstance(result, Axes)
     assert result is ax
-    assert ax.get_xlabel() == expected_xlabel
+    assert ax.get_xlabel() == "Annual energy use (million Btu)"
     assert ax.get_ylabel() == "Households"
+    assert ax.get_xscale() == ("log" if log_scale else "linear")
     assert len(ax.patches) > 0
 
 
+def test_log_plot_uses_original_values_with_geometric_bins() -> None:
+    figure = Figure()
+    FigureCanvasAgg(figure)
+    ax = figure.subplots()
+
+    plot_target_distribution(pd.Series([1.0, 10.0, 100.0]), ax, log_scale=True)
+
+    bin_edges = [patch.get_x() for patch in ax.patches]
+    assert bin_edges[0] == pytest.approx(1.0)
+    assert bin_edges[1] / bin_edges[0] == pytest.approx(bin_edges[2] / bin_edges[1])
+
+
+def test_log_plot_handles_identical_values() -> None:
+    figure = Figure()
+    FigureCanvasAgg(figure)
+    ax = figure.subplots()
+
+    plot_target_distribution(pd.Series([5.0, 5.0]), ax, log_scale=True)
+
+    assert ax.get_xscale() == "log"
+    assert sum(patch.get_height() for patch in ax.patches) == 2
+
+
 @pytest.mark.parametrize(
-    ("target", "error", "message"),
+    ("target", "log_scale", "error", "message"),
     [
-        ([-1.0, 2.0], TypeError, "pandas Series"),
-        (pd.Series([-1.0, 2.0]), ValueError, "non-negative"),
-        (pd.Series(["not numeric"]), ValueError, "numeric"),
-        (pd.Series([float("inf")]), ValueError, "finite"),
-        (pd.Series([None, float("nan")]), ValueError, "finite"),
+        ([-1.0, 2.0], False, TypeError, "pandas Series"),
+        (pd.Series([-1.0, 2.0]), False, ValueError, "non-negative"),
+        (pd.Series([0.0, 2.0]), True, ValueError, "positive"),
+        (pd.Series([-1.0, 2.0]), True, ValueError, "positive"),
+        (pd.Series(["not numeric"]), False, ValueError, "numeric"),
+        (pd.Series([float("inf")]), False, ValueError, "finite"),
+        (pd.Series([None, float("nan")]), False, ValueError, "finite"),
     ],
 )
 def test_plot_target_distribution_rejects_bad_input(
-    target: object, error: type[Exception], message: str
+    target: object, log_scale: bool, error: type[Exception], message: str
 ) -> None:
     figure = Figure()
     FigureCanvasAgg(figure)
     ax = figure.subplots()
 
     with pytest.raises(error, match=message):
-        plot_target_distribution(cast(pd.Series, target), ax)
+        plot_target_distribution(cast(pd.Series, target), ax, log_scale=log_scale)

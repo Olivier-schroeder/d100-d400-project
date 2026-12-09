@@ -8,7 +8,7 @@ from matplotlib.axes import Axes
 def plot_target_distribution(
     target: pd.Series, ax: Axes, *, log_scale: bool = False
 ) -> Axes:
-    """Plot an annual energy-use histogram on linear or log1p scale.
+    """Plot annual energy use with a linear or logarithmic x-axis.
 
     Parameters
     ----------
@@ -17,7 +17,8 @@ def plot_target_distribution(
     ax : matplotlib.axes.Axes
         Axes on which to draw the histogram.
     log_scale : bool, default=False
-        If true, histogram ``log1p(target)`` instead of the original values.
+        If true, use the original values with a logarithmic x-axis and
+        geometrically spaced bins. Values must be positive in this mode.
 
     Returns
     -------
@@ -29,7 +30,8 @@ def plot_target_distribution(
     TypeError
         If ``target`` is not a pandas Series.
     ValueError
-        If no numeric, finite observations remain or any value is negative.
+        If no numeric, finite observations remain, or values are negative
+        (linear mode) or non-positive (logarithmic mode).
     """
     if not isinstance(target, pd.Series):
         raise TypeError("target must be a pandas Series")
@@ -42,15 +44,22 @@ def plot_target_distribution(
     values = numeric_target.to_numpy(dtype=float)
     if values.size == 0 or not np.isfinite(values).all():
         raise ValueError("target must contain finite observations")
-    if (values < 0).any():
+    if log_scale and (values <= 0).any():
+        raise ValueError("target values must be positive for a logarithmic axis")
+    if not log_scale and (values < 0).any():
         raise ValueError("target values must be non-negative")
 
-    plotted_values = np.log1p(values) if log_scale else values
-    ax.hist(plotted_values, bins="auto")
-    ax.set_xlabel(
-        "log1p annual energy use (million Btu)"
-        if log_scale
-        else "Annual energy use (million Btu)"
-    )
+    if log_scale:
+        lower, upper = float(values.min()), float(values.max())
+        if lower == upper:
+            lower /= np.sqrt(10)
+            upper *= np.sqrt(10)
+        bin_edges = np.geomspace(lower, upper, num=51)
+        ax.hist(values, bins=bin_edges)
+        ax.set_xscale("log")
+    else:
+        ax.hist(values, bins="auto")
+        ax.set_xscale("linear")
+    ax.set_xlabel("Annual energy use (million Btu)")
     ax.set_ylabel("Households")
     return ax
