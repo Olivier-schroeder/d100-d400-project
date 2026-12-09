@@ -50,45 +50,10 @@ def test_not_applicable_indicator_rejects_missing_columns() -> None:
         transformer.transform(pd.DataFrame({"OTHER": [1.0]}))
 
 
-def test_both_preprocessors_transform_toy_data_without_missing_values() -> None:
-    data = pd.DataFrame(
-        {
-            "HDD65": [500, 1500, 2500, 3500],
-            "CDD65": [100, 200, 300, 400],
-            "REGIONC": ["NORTHEAST", "SOUTH", "MIDWEST", "WEST"],
-            "TYPEHUQ": [1, 2, 4, 5],
-            "YEARMADERANGE": [1, 2, 3, 4],
-            "SQFTRANGE": [1, 2, 3, 4],
-            "TYPEGLASS": [1, 1, 2, 2],
-            "ADQINSUL": [1, 2, 3, 4],
-            "NHSLDMEM": [1, 2, 3, 4],
-            "MONEYPY": [1, 2, 3, 4],
-            "ATHOME": [1, 2, 3, 4],
-            "FUELHEAT": [-2, 1, 5, 3],
-            "USEWOOD": [0, 1, 0, 1],
-            "EQUIPM": [1, 2, -2, 3],
-            "TEMPHOME": [68.0, -2.0, 72.0, 70.0],
-            "AIRCOND": [0, 1, 1, 0],
-            "TEMPHOMEAC": [-2.0, 70.0, 72.0, 68.0],
-            "FUELH2O": [1, 2, 3, 4],
-            "SOLAR": [-2, 0, 1, -2],
-            "heating_payer": [
-                "unknown",
-                "household",
-                "included in rent or condo fee",
-                "partly included in rent or condo fee",
-            ],
-            "NUMFRIG": [1, 1, 2, 2],
-            "NUMFREEZ": [0, 0, 1, 1],
-            "TVCOLOR": [0, 1, 2, 3],
-            "SWIMPOOL": [0, 1, -2, 1],
-            "WHEATSIZ": [1, 2, 3, 4],
-            "HHAGE": [35, 40, 45, 50],
-            "EMPLOYHH": [1, 2, 3, 4],
-            "EDUCATION": [1, 2, 3, 4],
-        }
-    )
-
+def test_both_preprocessors_transform_toy_data_without_missing_values(
+    toy_feature_frame: pd.DataFrame,
+) -> None:
+    data = toy_feature_frame
     for build_preprocessor in (
         build_glm_preprocessor,
         build_lgbm_preprocessor,
@@ -128,5 +93,19 @@ def test_both_preprocessors_transform_toy_data_without_missing_values() -> None:
         else:
             np.testing.assert_array_equal(dense[:, cdd_column], data["CDD65"])
             np.testing.assert_array_equal(
-                dense[:, temperature_column], [68.0, 70.0, 72.0, 70.0]
+                dense[:, temperature_column],
+                [
+                    68.0,
+                    70.0,
+                    72.0,
+                    70.0,
+                    69.0,
+                    71.0,
+                    70.0,
+                    73.0,
+                    68.0,
+                    70.0,
+                    72.0,
+                    69.0,
+                ],
             )
