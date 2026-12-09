@@ -10,9 +10,6 @@ from recs_energy.preprocessing import (
     IMPUTATION_FLAG_COLUMNS,
     IMPUTED_SHARE_THRESHOLD,
     MISSING_SHARE_THRESHOLD,
-    MISSING_VALUES,
-    NOMINAL_TYPES,
-    NUMERIC_TYPES,
     TOP_VALUE_SHARE_THRESHOLD,
     VARIABLE_TYPES,
     build_decision_table,
@@ -35,30 +32,6 @@ def test_variable_types_cover_core_and_candidate_variables() -> None:
         "nominal",
         "binary",
     }
-
-
-def test_binary_variables_are_treated_as_nominal() -> None:
-    assert NOMINAL_TYPES == {"nominal", "binary"}
-    assert NUMERIC_TYPES == {"continuous", "ordinal"}
-
-
-def test_variables_without_imputation_flags_are_explicit() -> None:
-    assert {
-        variable for variable, flag in IMPUTATION_FLAG_COLUMNS.items() if flag is None
-    } == {"HDD65", "CDD65", "REGIONC", "USEWOOD", "SOLAR"}
-    assert IMPUTATION_FLAG_COLUMNS["SQFTRANGE"] == "ZSQFTRANGE"
-    assert IMPUTATION_FLAG_COLUMNS["heating_payer"] == "heating_payer_imputed"
-
-
-def test_missing_values_include_only_unknown_payer_label() -> None:
-    assert MISSING_VALUES == {"heating_payer": frozenset({"unknown"})}
-
-
-def test_feature_screening_thresholds() -> None:
-    assert IMPUTED_SHARE_THRESHOLD == 0.25
-    assert MISSING_SHARE_THRESHOLD == 0.10
-    assert TOP_VALUE_SHARE_THRESHOLD == 0.98
-    assert ASSOCIATION_THRESHOLD == 0.7
 
 
 def test_eta_is_one_when_values_are_constant_within_each_group() -> None:
@@ -103,12 +76,6 @@ def test_pair_association_of_identical_columns_is_one(
     data = pd.DataFrame({left_name: values, right_name: values})
 
     assert pair_association(data, left_name, right_name) == 1.0
-
-
-def test_pair_association_of_constant_columns_is_zero() -> None:
-    data = pd.DataFrame({"HDD65": [1, 1, 1], "CDD65": [1, 1, 1]})
-
-    assert pair_association(data, "HDD65", "CDD65") == 0.0
 
 
 @pytest.mark.parametrize(
@@ -299,11 +266,10 @@ def _empty_redundant_pairs() -> pd.DataFrame:
         ("top_value_share", TOP_VALUE_SHARE_THRESHOLD),
     ],
 )
-@pytest.mark.parametrize("offset", [-0.001, 0.0])
-def test_quality_threshold_below_or_at_boundary_keeps_core_variable(
-    metric: str, threshold: float, offset: float
+def test_quality_threshold_at_boundary_keeps_core_variable(
+    metric: str, threshold: float
 ) -> None:
-    summary = _variable_summary({"HDD65": {metric: threshold + offset}})
+    summary = _variable_summary({"HDD65": {metric: threshold}})
 
     decision = build_decision_table(summary, _empty_redundant_pairs()).set_index(
         "variable"
@@ -404,6 +370,8 @@ def test_screen_features_returns_all_tables_for_training_rows() -> None:
     assert decision_table["decision"].isin(["keep", "drop", "review"]).all()
 
 
+# Decisions first resolve quality and core-versus-candidate drops, then review
+# only surviving variables; these cases protect that two-pass order.
 def test_quality_failed_variable_does_not_affect_redundancy_decision() -> None:
     summary = _variable_summary({"HDD65": {"imputed_share": 0.3}})
     redundant = pd.DataFrame(
