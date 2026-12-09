@@ -15,6 +15,7 @@ from recs_energy.preprocessing import (
     build_decision_table,
     eta,
     find_redundant_pairs,
+    mean_variance_table,
     pair_association,
     screen_features,
     summarize_variables,
@@ -39,6 +40,46 @@ def test_eta_is_one_when_values_are_constant_within_each_group() -> None:
     values = pd.Series([1.0, 1.0, 3.0, 3.0])
 
     assert eta(categories, values) == 1.0
+
+
+def test_mean_variance_table_summarizes_group_statistics() -> None:
+    data = pd.DataFrame(
+        {
+            "size_band": ["small", "small", "large", "large"],
+            "energy": [1.0, 3.0, 2.0, 6.0],
+        }
+    )
+
+    result = mean_variance_table(
+        data, target="energy", group_columns=["size_band"], min_count=2
+    )
+
+    pd.testing.assert_frame_equal(
+        result,
+        pd.DataFrame(
+            {
+                "size_band": ["large", "small"],
+                "count": [2, 2],
+                "mean": [4.0, 2.0],
+                "variance": [8.0, 2.0],
+            }
+        ),
+    )
+
+
+def test_mean_variance_table_drops_groups_below_minimum_count() -> None:
+    data = pd.DataFrame(
+        {
+            "group": ["enough", "enough", "enough", "small", "small"],
+            "energy": [1.0, 2.0, 3.0, 4.0, 5.0],
+        }
+    )
+
+    result = mean_variance_table(data, "energy", ["group"], min_count=3)
+
+    assert result[["group", "count"]].to_dict(orient="records") == [
+        {"group": "enough", "count": 3}
+    ]
 
 
 def test_eta_is_zero_when_group_means_are_equal() -> None:

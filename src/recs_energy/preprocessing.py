@@ -1,6 +1,7 @@
 """Feature-screening constants and preprocessing helpers."""
 
 import math
+from collections.abc import Sequence
 from itertools import combinations
 from typing import Literal
 
@@ -105,6 +106,64 @@ def to_million_btu(thousand_btu: pd.Series) -> pd.Series:
         Energy consumption measured in million Btu.
     """
     return thousand_btu / THOUSAND_BTU_PER_MILLION_BTU
+
+
+def mean_variance_table(
+    data: pd.DataFrame,
+    target: str,
+    group_columns: Sequence[str],
+    min_count: int = 30,
+) -> pd.DataFrame:
+    """Summarize target means and sample variances for sufficiently large groups.
+
+    Parameters
+    ----------
+    data : pandas.DataFrame
+        Data containing the target and grouping columns.
+    target : str
+        Name of the numeric target column.
+    group_columns : sequence of str
+        Target-free columns defining the groups.
+    min_count : int, default=30
+        Minimum number of non-missing target values required to keep a group.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per retained group with its count, mean, and sample variance.
+
+    Raises
+    ------
+    KeyError
+        If the target or any grouping column is missing.
+    TypeError
+        If the target column is not numeric.
+    ValueError
+        If no grouping columns are provided, the target is also a grouping
+        column, or ``min_count`` is less than two.
+    """
+    if not group_columns or isinstance(group_columns, str):
+        raise ValueError("group_columns must be a non-empty sequence of columns")
+    if target in group_columns:
+        raise ValueError("target cannot also be a grouping column")
+    if min_count < 2:
+        raise ValueError("min_count must be at least 2")
+
+    required_columns = [*group_columns, target]
+    missing_columns = [column for column in required_columns if column not in data]
+    if missing_columns:
+        raise KeyError(f"Missing columns: {', '.join(missing_columns)}")
+    if not pd.api.types.is_numeric_dtype(data[target]):
+        raise TypeError(f"Target column {target!r} must be numeric")
+
+    group_statistics = (
+        data.groupby(list(group_columns), observed=True, dropna=True)[target]
+        .agg(count="count", mean="mean", variance="var")
+        .reset_index()
+    )
+    return group_statistics.loc[group_statistics["count"] >= min_count].reset_index(
+        drop=True
+    )
 
 
 def eta(categories: pd.Series, values: pd.Series) -> float:
