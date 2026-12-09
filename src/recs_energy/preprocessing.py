@@ -86,6 +86,23 @@ IMPUTED_SHARE_THRESHOLD = 0.25
 MISSING_SHARE_THRESHOLD = 0.10
 TOP_VALUE_SHARE_THRESHOLD = 0.98
 ASSOCIATION_THRESHOLD = 0.7
+THOUSAND_BTU_PER_MILLION_BTU = 1_000.0
+
+
+def to_million_btu(thousand_btu: pd.Series) -> pd.Series:
+    """Convert energy values from thousand Btu to million Btu.
+
+    Parameters
+    ----------
+    thousand_btu : pandas.Series
+        Energy consumption measured in thousand Btu.
+
+    Returns
+    -------
+    pandas.Series
+        Energy consumption measured in million Btu.
+    """
+    return thousand_btu / THOUSAND_BTU_PER_MILLION_BTU
 
 
 def eta(categories: pd.Series, values: pd.Series) -> float:
