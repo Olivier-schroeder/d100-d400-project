@@ -8,7 +8,6 @@ import pandas as pd
 from scipy.stats.contingency import association as contingency_association
 
 from recs_energy.data import CORE_VARIABLES, SCREENING_CANDIDATES
-from recs_energy.data._clean import _integer_code
 
 VariableType = Literal["continuous", "ordinal", "nominal", "binary"]
 
@@ -18,7 +17,7 @@ VARIABLE_TYPES: dict[str, VariableType] = {
     "REGIONC": "nominal",
     "TYPEHUQ": "nominal",
     "YEARMADERANGE": "ordinal",
-    "TOTSQFT_EN": "continuous",
+    "SQFTRANGE": "ordinal",
     "TYPEGLASS": "ordinal",
     "ADQINSUL": "ordinal",
     "NHSLDMEM": "ordinal",
@@ -45,14 +44,16 @@ VARIABLE_TYPES: dict[str, VariableType] = {
 NUMERIC_TYPES = frozenset({"continuous", "ordinal"})
 NOMINAL_TYPES = frozenset({"nominal", "binary"})
 
-# ``None`` means no flag exists and is reported as a zero imputed share.
+# ``None`` means no flag exists, so the imputed share is reported as NaN.
+# TOTSQFT_EN was replaced because its main input SQFTEST exceeds the imputation
+# threshold; SQFTRANGE uses its direct respondent-reported imputation flag.
 IMPUTATION_FLAG_COLUMNS: dict[str, str | None] = {
     "HDD65": None,
     "CDD65": None,
     "REGIONC": None,
     "TYPEHUQ": "ZTYPEHUQ",
     "YEARMADERANGE": "ZYEARMADERANGE",
-    "TOTSQFT_EN": None,
+    "SQFTRANGE": "ZSQFTRANGE",
     "TYPEGLASS": "ZTYPEGLASS",
     "ADQINSUL": "ZADQINSUL",
     "NHSLDMEM": "ZNHSLDMEM",
@@ -85,13 +86,6 @@ IMPUTED_SHARE_THRESHOLD = 0.25
 MISSING_SHARE_THRESHOLD = 0.10
 TOP_VALUE_SHARE_THRESHOLD = 0.98
 ASSOCIATION_THRESHOLD = 0.7
-
-EXEMPT_PAIRS = frozenset(
-    {
-        frozenset({"AIRCOND", "TEMPHOMEAC"}),
-        frozenset({"FUELHEAT", "TEMPHOME"}),
-    }
-)
 
 
 def eta(categories: pd.Series, values: pd.Series) -> float:
@@ -144,7 +138,7 @@ def pair_association(
 
     Numeric and ordinal pairs use absolute Spearman correlation; two nominal
     variables use Cramér's V; mixed nominal/numeric pairs use eta. Missing
-    values are excluded, as are ``-2`` values on numeric sides.
+    values and ``-2`` not-applicable rows are excluded on both sides.
 
     Parameters
     ----------
@@ -169,14 +163,14 @@ def pair_association(
 
     left_is_numeric = left_type in NUMERIC_TYPES
     right_is_numeric = right_type in NUMERIC_TYPES
-    if left_is_numeric:
-        valid &= ~left_values.eq(-2).fillna(False)
-    if right_is_numeric:
-        valid &= ~right_values.eq(-2).fillna(False)
+    valid &= ~_not_applicable_mask(left_values)
+    valid &= ~_not_applicable_mask(right_values)
 
     left_values = left_values[valid]
     right_values = right_values[valid]
     if left_values.empty:
+        return 0.0
+    if left_values.nunique(dropna=True) < 2 or right_values.nunique(dropna=True) < 2:
         return 0.0
     if left_values.reset_index(drop=True).equals(right_values.reset_index(drop=True)):
         return 1.0
@@ -198,14 +192,16 @@ def pair_association(
 
 
 def _not_applicable_mask(values: pd.Series) -> pd.Series:
-    return values.map(lambda value: _integer_code(value) == -2)
+    return values.eq(-2).fillna(False) | values.eq("-2").fillna(False)
 
 
 def summarize_variables(data: pd.DataFrame) -> pd.DataFrame:
     """Summarize imputation, missing, not-applicable, and top-value shares.
 
-    Imputed share is zero when no imputation flag exists. Missing share excludes
-    ``-2``; top-value share uses non-missing values and includes ``-2``.
+    Imputed share is NaN when no imputation flag exists. Derived variables can
+    map to multiple input flags; any flagged input marks the output as imputed.
+    Missing share excludes ``-2``; top-value share uses non-missing values and
+    includes ``-2``.
 
     Parameters
     ----------
@@ -226,12 +222,12 @@ def summarize_variables(data: pd.DataFrame) -> pd.DataFrame:
         flag_column = IMPUTATION_FLAG_COLUMNS[variable]
 
         if row_count == 0:
-            imputed_share = 0.0
+            imputed_share = math.nan if flag_column is None else 0.0
             missing_share = 0.0
             not_applicable_share = 0.0
         else:
             if flag_column is None:
-                imputed_share = 0.0
+                imputed_share = math.nan
             else:
                 imputed_share = float(
                     data[flag_column].eq(1).fillna(False).sum() / row_count
@@ -260,9 +256,6 @@ def summarize_variables(data: pd.DataFrame) -> pd.DataFrame:
 def find_redundant_pairs(data: pd.DataFrame) -> pd.DataFrame:
     """Find variable pairs whose association reaches the screening threshold.
 
-    Pairs in ``EXEMPT_PAIRS`` are retained with status ``"exempt"`` rather than
-    ``"flagged"``.
-
     Parameters
     ----------
     data : pandas.DataFrame
@@ -271,8 +264,7 @@ def find_redundant_pairs(data: pd.DataFrame) -> pd.DataFrame:
     Returns
     -------
     pandas.DataFrame
-        High-association pairs with their score and ``flagged`` or ``exempt``
-        status.
+        High-association pairs and their association score.
     """
     variables = (*CORE_VARIABLES, *SCREENING_CANDIDATES)
     rows: list[dict[str, str | float]] = []
@@ -282,23 +274,17 @@ def find_redundant_pairs(data: pd.DataFrame) -> pd.DataFrame:
         if strength < ASSOCIATION_THRESHOLD:
             continue
 
-        status = (
-            "exempt"
-            if frozenset({left_variable, right_variable}) in EXEMPT_PAIRS
-            else "flagged"
-        )
         rows.append(
             {
                 "left_variable": left_variable,
                 "right_variable": right_variable,
                 "association": strength,
-                "status": status,
             }
         )
 
     return pd.DataFrame(
         rows,
-        columns=["left_variable", "right_variable", "association", "status"],
+        columns=["left_variable", "right_variable", "association"],
     )
 
 
@@ -324,27 +310,27 @@ def build_decision_table(
         One row per screened variable with its decision and explanation.
     """
     variables = (*CORE_VARIABLES, *SCREENING_CANDIDATES)
-    summary = variable_summary.set_index("variable")
-    quality_reasons: dict[str, list[str]] = {}
-
-    for variable in variables:
-        reasons: list[str] = []
-        if float(str(summary.loc[variable, "imputed_share"])) > IMPUTED_SHARE_THRESHOLD:
-            reasons.append("imputed share exceeds 25%")
-        if float(str(summary.loc[variable, "missing_share"])) > MISSING_SHARE_THRESHOLD:
-            reasons.append("missing share exceeds 10%")
-        if (
-            float(str(summary.loc[variable, "top_value_share"]))
-            > TOP_VALUE_SHARE_THRESHOLD
-        ):
-            reasons.append("top-value share exceeds 98%")
-        quality_reasons[variable] = reasons
+    quality_reasons: dict[str, list[str]] = {variable: [] for variable in variables}
+    quality_rules = (
+        ("imputed_share", IMPUTED_SHARE_THRESHOLD, "imputed share exceeds 25%"),
+        ("missing_share", MISSING_SHARE_THRESHOLD, "missing share exceeds 10%"),
+        ("top_value_share", TOP_VALUE_SHARE_THRESHOLD, "top-value share exceeds 98%"),
+    )
+    for metric, threshold, reason in quality_rules:
+        above_threshold = (
+            pd.to_numeric(variable_summary[metric], errors="coerce")
+            .gt(threshold)
+            .fillna(False)
+        )
+        failed_variables = variable_summary.loc[above_threshold, "variable"].astype(str)
+        for variable in failed_variables:
+            quality_reasons[variable].append(reason)
 
     core_redundancies: dict[str, set[str]] = {}
     manual_reviews: dict[str, set[str]] = {}
-    flagged_pairs = redundant_pairs.loc[redundant_pairs["status"].eq("flagged")]
 
-    for left_value, right_value in flagged_pairs[
+    # Apply core-over-candidate precedence before assigning any manual reviews.
+    for left_value, right_value in redundant_pairs[
         ["left_variable", "right_variable"]
     ].itertuples(index=False, name=None):
         left_variable = str(left_value)
@@ -358,7 +344,22 @@ def build_decision_table(
             candidate = right_variable if left_is_core else left_variable
             core = left_variable if left_is_core else right_variable
             core_redundancies.setdefault(candidate, set()).add(core)
-        else:
+
+    for left_value, right_value in redundant_pairs[
+        ["left_variable", "right_variable"]
+    ].itertuples(index=False, name=None):
+        left_variable = str(left_value)
+        right_variable = str(right_value)
+        if (
+            quality_reasons[left_variable]
+            or quality_reasons[right_variable]
+            or left_variable in core_redundancies
+            or right_variable in core_redundancies
+        ):
+            continue
+        left_is_core = left_variable in CORE_VARIABLES
+        right_is_core = right_variable in CORE_VARIABLES
+        if left_is_core == right_is_core:
             manual_reviews.setdefault(left_variable, set()).add(right_variable)
             manual_reviews.setdefault(right_variable, set()).add(left_variable)
 
@@ -408,10 +409,12 @@ def screen_features(
     Raises
     ------
     ValueError
-        If ``data`` contains any row labeled ``"test"`` in its ``sample``
-        column.
+        If ``data`` has no ``sample`` column or contains any row labeled
+        ``"test"`` in that column.
     """
-    if "sample" in data.columns and data["sample"].eq("test").fillna(False).any():
+    if "sample" not in data.columns:
+        raise ValueError("Feature screening requires a 'sample' column")
+    if data["sample"].eq("test").fillna(False).any():
         raise ValueError("Feature screening cannot include rows labeled 'test'")
 
     variable_summary = summarize_variables(data)

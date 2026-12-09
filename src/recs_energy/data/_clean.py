@@ -10,7 +10,7 @@ RAW_CORE_VARIABLES = (
     "REGIONC",
     "TYPEHUQ",
     "YEARMADERANGE",
-    "TOTSQFT_EN",
+    "SQFTRANGE",
     "TYPEGLASS",
     "ADQINSUL",
     "NHSLDMEM",

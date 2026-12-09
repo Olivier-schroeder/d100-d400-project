@@ -7,7 +7,6 @@ from scipy.stats.contingency import association as contingency_association
 from recs_energy.data import CORE_VARIABLES, SCREENING_CANDIDATES
 from recs_energy.preprocessing import (
     ASSOCIATION_THRESHOLD,
-    EXEMPT_PAIRS,
     IMPUTATION_FLAG_COLUMNS,
     IMPUTED_SHARE_THRESHOLD,
     MISSING_SHARE_THRESHOLD,
@@ -46,7 +45,8 @@ def test_binary_variables_are_treated_as_nominal() -> None:
 def test_variables_without_imputation_flags_are_explicit() -> None:
     assert {
         variable for variable, flag in IMPUTATION_FLAG_COLUMNS.items() if flag is None
-    } == {"HDD65", "CDD65", "REGIONC", "TOTSQFT_EN", "USEWOOD", "SOLAR"}
+    } == {"HDD65", "CDD65", "REGIONC", "USEWOOD", "SOLAR"}
+    assert IMPUTATION_FLAG_COLUMNS["SQFTRANGE"] == "ZSQFTRANGE"
     assert IMPUTATION_FLAG_COLUMNS["heating_payer"] == "heating_payer_imputed"
 
 
@@ -54,17 +54,11 @@ def test_missing_values_include_only_unknown_payer_label() -> None:
     assert MISSING_VALUES == {"heating_payer": frozenset({"unknown"})}
 
 
-def test_feature_screening_thresholds_and_exempt_pairs() -> None:
+def test_feature_screening_thresholds() -> None:
     assert IMPUTED_SHARE_THRESHOLD == 0.25
     assert MISSING_SHARE_THRESHOLD == 0.10
     assert TOP_VALUE_SHARE_THRESHOLD == 0.98
     assert ASSOCIATION_THRESHOLD == 0.7
-    assert EXEMPT_PAIRS == frozenset(
-        {
-            frozenset({"AIRCOND", "TEMPHOMEAC"}),
-            frozenset({"FUELHEAT", "TEMPHOME"}),
-        }
-    )
 
 
 def test_eta_is_one_when_values_are_constant_within_each_group() -> None:
@@ -109,6 +103,12 @@ def test_pair_association_of_identical_columns_is_one(
     data = pd.DataFrame({left_name: values, right_name: values})
 
     assert pair_association(data, left_name, right_name) == 1.0
+
+
+def test_pair_association_of_constant_columns_is_zero() -> None:
+    data = pd.DataFrame({"HDD65": [1, 1, 1], "CDD65": [1, 1, 1]})
+
+    assert pair_association(data, "HDD65", "CDD65") == 0.0
 
 
 @pytest.mark.parametrize(
@@ -159,18 +159,31 @@ def test_pair_association_excludes_minus_two_on_numeric_sides() -> None:
     )
 
 
-def test_pair_association_treats_minus_two_as_a_nominal_level() -> None:
+def test_pair_association_excludes_minus_two_on_nominal_sides() -> None:
     data = pd.DataFrame(
         {
-            "REGIONC": ["a", "a", "b", "-2"],
-            "FUELHEAT": ["x", "y", "x", "y"],
+            "REGIONC": ["a", "a", "b", "b", "-2", "-2"],
+            "FUELHEAT": ["x", "y", "x", "y", "x", "x"],
         }
     )
     expected = contingency_association(
-        pd.crosstab(data["REGIONC"], data["FUELHEAT"]), method="cramer"
+        pd.crosstab(data["REGIONC"][:4], data["FUELHEAT"][:4]), method="cramer"
     )
 
     assert pair_association(data, "REGIONC", "FUELHEAT") == pytest.approx(expected)
+
+
+def test_pair_association_numeric_left_nominal_right_uses_eta() -> None:
+    data = pd.DataFrame(
+        {
+            "HDD65": [1.0, 2.0, 3.0, 7.0],
+            "REGIONC": ["a", "a", "b", "b"],
+        }
+    )
+
+    assert pair_association(data, "HDD65", "REGIONC") == pytest.approx(
+        eta(data["REGIONC"], data["HDD65"])
+    )
 
 
 def test_pair_association_excludes_unknown_heating_payer() -> None:
@@ -192,7 +205,10 @@ def make_screening_data(row_count: int) -> pd.DataFrame:
     variables = [*CORE_VARIABLES, *SCREENING_CANDIDATES]
     data = pd.DataFrame({variable: [0] * row_count for variable in variables})
     data["heating_payer"] = ["household"] * row_count
-    for flag_column in set(IMPUTATION_FLAG_COLUMNS.values()) - {None}:
+    flag_columns = {
+        value for value in IMPUTATION_FLAG_COLUMNS.values() if value is not None
+    }
+    for flag_column in flag_columns:
         if flag_column == "heating_payer_imputed":
             data[flag_column] = [False] * row_count
         else:
@@ -216,7 +232,16 @@ def test_summarize_variables_reports_known_shares() -> None:
     assert summary.loc["FUELHEAT", "not_applicable_share"] == pytest.approx(0.6)
     assert summary.loc["FUELHEAT", "top_value_share"] == pytest.approx(0.75)
     assert summary.loc["REGIONC", "missing_share"] == pytest.approx(0.2)
-    assert summary.loc["HDD65", "imputed_share"] == 0.0
+    assert pd.isna(summary.loc["HDD65", "imputed_share"])
+
+
+def test_summarize_variables_uses_direct_imputation_flag_for_size_band() -> None:
+    data = make_screening_data(4)
+    data["ZSQFTRANGE"] = [1, 0, 0, 0]
+
+    summary = summarize_variables(data).set_index("variable")
+
+    assert summary.loc["SQFTRANGE", "imputed_share"] == pytest.approx(0.25)
 
 
 def test_find_redundant_pairs_flags_associations_at_threshold(
@@ -236,27 +261,11 @@ def test_find_redundant_pairs_flags_associations_at_threshold(
 
     assert len(result) == 1
     assert result.iloc[0]["association"] == ASSOCIATION_THRESHOLD
-    assert result.iloc[0]["status"] == "flagged"
-
-
-def test_find_redundant_pairs_marks_exempt_pairs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def association_score(
-        data: pd.DataFrame, left_variable: str, right_variable: str
-    ) -> float:
-        del data
-        if {left_variable, right_variable} == {"AIRCOND", "TEMPHOMEAC"}:
-            return 0.9
-        return 0.0
-
-    monkeypatch.setattr("recs_energy.preprocessing.pair_association", association_score)
-
-    result = find_redundant_pairs(make_screening_data(1))
-
-    assert len(result) == 1
-    assert result.iloc[0]["status"] == "exempt"
-    assert not result["status"].eq("flagged").any()
+    assert result.columns.tolist() == [
+        "left_variable",
+        "right_variable",
+        "association",
+    ]
 
 
 def _variable_summary(
@@ -279,9 +288,7 @@ def _variable_summary(
 
 
 def _empty_redundant_pairs() -> pd.DataFrame:
-    return pd.DataFrame(
-        columns=["left_variable", "right_variable", "association", "status"]
-    )
+    return pd.DataFrame(columns=["left_variable", "right_variable", "association"])
 
 
 @pytest.mark.parametrize(
@@ -334,7 +341,6 @@ def test_core_variable_drops_redundant_candidate() -> None:
                 "left_variable": "HDD65",
                 "right_variable": "NUMFRIG",
                 "association": 0.9,
-                "status": "flagged",
             }
         ]
     )
@@ -360,7 +366,6 @@ def test_redundant_variables_of_same_kind_require_review(
                 "left_variable": left_variable,
                 "right_variable": right_variable,
                 "association": 0.9,
-                "status": "flagged",
             }
         ]
     )
@@ -377,3 +382,64 @@ def test_screen_features_rejects_test_rows() -> None:
 
     with pytest.raises(ValueError, match="test"):
         screen_features(data)
+
+
+def test_screen_features_requires_sample_column() -> None:
+    with pytest.raises(ValueError, match="sample"):
+        screen_features(make_screening_data(2))
+
+
+def test_screen_features_returns_all_tables_for_training_rows() -> None:
+    data = make_screening_data(3)
+    data["sample"] = ["train"] * 3
+
+    summary, redundant_pairs, decision_table = screen_features(data)
+
+    assert len(summary) == len(CORE_VARIABLES) + len(SCREENING_CANDIDATES)
+    assert redundant_pairs.columns.tolist() == [
+        "left_variable",
+        "right_variable",
+        "association",
+    ]
+    assert decision_table["decision"].isin(["keep", "drop", "review"]).all()
+
+
+def test_quality_failed_variable_does_not_affect_redundancy_decision() -> None:
+    summary = _variable_summary({"HDD65": {"imputed_share": 0.3}})
+    redundant = pd.DataFrame(
+        [
+            {
+                "left_variable": "HDD65",
+                "right_variable": "NUMFRIG",
+                "association": 0.9,
+            }
+        ]
+    )
+
+    decision = build_decision_table(summary, redundant).set_index("variable")
+
+    assert decision.loc["HDD65", "decision"] == "drop"
+    assert decision.loc["NUMFRIG", "decision"] == "keep"
+
+
+def test_candidate_dropped_by_core_does_not_trigger_another_review() -> None:
+    summary = _variable_summary()
+    redundant = pd.DataFrame(
+        [
+            {
+                "left_variable": "HDD65",
+                "right_variable": "NUMFRIG",
+                "association": 0.9,
+            },
+            {
+                "left_variable": "NUMFRIG",
+                "right_variable": "NUMFREEZ",
+                "association": 0.9,
+            },
+        ]
+    )
+
+    decision = build_decision_table(summary, redundant).set_index("variable")
+
+    assert decision.loc["NUMFRIG", "decision"] == "drop"
+    assert decision.loc["NUMFREEZ", "decision"] == "keep"
