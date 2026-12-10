@@ -9,6 +9,7 @@ platforms = ["win-64", "osx-arm64", "osx-64", "linux-64"]
 # `python -m` avoids conda's .exe launchers, which fail on paths containing spaces
 test = "python -m pytest"
 lint = "python -m pre_commit run --all-files"
+train = "python -m recs_energy.model_training"
 install-hooks = "python -m pre_commit install"
 
 [dependencies]
