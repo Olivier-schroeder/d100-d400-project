@@ -1,11 +1,16 @@
 """Tests for RECS plotting helpers."""
 
+import numpy as np
 import pandas as pd
 import pytest
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from recs_energy.plotting import plot_grouped_distribution, plot_target_distribution
+from recs_energy.plotting import (
+    plot_grouped_distribution,
+    plot_predicted_vs_actual,
+    plot_target_distribution,
+)
 from recs_energy.preprocessing import to_million_btu
 
 
@@ -72,3 +77,19 @@ def test_plot_target_distribution_rejects_negative_values() -> None:
 
     with pytest.raises(ValueError, match="non-negative"):
         plot_target_distribution(pd.Series([-1.0, 2.0]), ax)
+
+
+def test_plot_predicted_vs_actual_uses_log_axes_and_labels() -> None:
+    figure = Figure()
+    FigureCanvasAgg(figure)
+    ax = figure.subplots()
+
+    plot_predicted_vs_actual(
+        pd.Series([10.0, 20.0, 30.0]), np.array([12.0, 18.0, 32.0]), ax
+    )
+
+    assert ax.get_xscale() == ax.get_yscale() == "log"
+    assert ax.get_xlabel() == "Actual annual energy use (million BTU)"
+    assert ax.get_ylabel() == "Predicted annual energy use (million BTU)"
+    legend_labels = [text.get_text() for text in ax.get_legend().get_texts()]
+    assert "Perfect prediction" in legend_labels
