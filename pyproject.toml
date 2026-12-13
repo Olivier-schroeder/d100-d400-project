@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "recs_energy"
 version = "0.1.0"
-description = "Predicting US household energy costs with the 2020 RECS microdata"
+description = "Predicting US household energy consumption with the 2020 RECS microdata"
 readme = "README.md"
 requires-python = ">=3.12"
 

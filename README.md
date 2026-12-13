@@ -1,7 +1,15 @@
-# Predicting US household energy costs (RECS 2020)
+# Predicting US household energy consumption (RECS 2020)
 
-D100/D400 combined project: predicting annual household energy expenditure from the
-US Energy Information Administration's 2020 Residential Energy Consumption Survey.
+D100/D400 combined project: predicting annual household energy consumption in
+million BTU from the US Energy Information Administration's 2020 Residential
+Energy Consumption Survey.
+
+## Notebooks
+
+Install the environment with `pixi install`, then start JupyterLab with
+`pixi run notebook`. Select the Python 3 kernel to run the notebooks. Generate
+the prepared data with the EDA notebook and train the models with
+`pixi run train` before running the evaluation notebook.
 
 ## Raw data
 

@@ -1,7 +1,7 @@
 [workspace]
 name = "recs_energy"
 version = "0.1.0"
-description = "Predicting US household energy costs with the 2020 RECS microdata"
+description = "Predicting US household energy consumption with the 2020 RECS microdata"
 channels = ["conda-forge"]
 platforms = ["win-64", "osx-arm64", "osx-64", "linux-64"]
 
@@ -10,6 +10,7 @@ platforms = ["win-64", "osx-arm64", "osx-64", "linux-64"]
 test = "python -m pytest"
 lint = "python -m pre_commit run --all-files"
 train = "python -m recs_energy.model_training"
+notebook = "python -m jupyterlab"
 install-hooks = "python -m pre_commit install"
 
 [dependencies]
@@ -20,12 +21,10 @@ pyarrow = ">=26.0.1,<27"
 scikit-learn = ">=1.9.1,<2"
 lightgbm = ">=4.7.0,<5"
 glum = ">=3.5.0,<4"
-dalex = ">=1.7.0,<2"
-setuptools = "<81"
 matplotlib = ">=3.11.2,<4"
-seaborn = ">=0.13.2,<0.14"
 openpyxl = ">=3.1.5,<4"
 ipykernel = ">=7.4.0,<8"
+jupyterlab = ">=4,<5"
 pytest = ">=9.2.0,<10"
 pytest-cov = ">=7.1.0,<8"
 pre-commit = ">=4.7.0,<5"
