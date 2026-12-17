@@ -133,12 +133,9 @@ I used two AI tools: Claude Code (Anthropic) and GitHub Copilot in VS Code.
 - **GitHub Copilot:**
   - **Completions:** short inline code completions while typing, most often
     in the unit tests.
-  - **Commits:** on one early branch (`feature/eda-cleaning`) I asked Copilot
-    chat to run the git commits. It added `Co-authored-by: Copilot` lines,
-    which I removed; it did not edit code.
+
 
 I wrote the data-loading, cleaning, feature-engineering, modelling and
-evaluation code, the tests and the notebooks myself, step by step, as the
-commit history shows. The EDA questions, the analytical decisions, the
+evaluation code, the tests and the notebooks myself. The EDA questions, the analytical decisions, the
 interpretation of results and the report are my own. Every number and figure
 in the report is produced by code committed in this repository.
