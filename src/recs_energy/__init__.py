@@ -1,1 +1,1 @@
-"""Predict US household energy costs from the 2020 RECS microdata."""
+"""Predict US household energy consumption from the 2020 RECS microdata."""

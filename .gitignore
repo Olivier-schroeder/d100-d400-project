@@ -231,5 +231,8 @@ data/processed/
 # Trained model artifacts and cross-validation results
 models/
 
+# Report figures are reproducible from the notebooks
+reports/figures/*.png
+
 # Project data: raw RECS download is large and re-downloadable
 data/raw/
