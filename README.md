@@ -58,7 +58,8 @@ Errors for missing prepared data or model artifacts indicate what to run first.
 1. Start JupyterLab with `pixi run notebook`. Open
    [`notebooks/eda_cleaning.ipynb`](notebooks/eda_cleaning.ipynb), select the
    Python 3 kernel, and run all cells. This writes
-   `data/processed/recs_2020_clean.parquet`.
+   `data/processed/recs_2020_clean.parquet` and the target-distribution
+   figure to `reports/figures/`.
 2. Run `pixi run train` for cross-validated tuning of both model families.
    One run took about 2.4 minutes on a 13th Gen Intel Core i7-1365U; runtime
    varies by hardware.
@@ -67,6 +68,7 @@ Errors for missing prepared data or model artifacts indicate what to run first.
 3. Open [`notebooks/model_evaluation.ipynb`](notebooks/model_evaluation.ipynb)
    in JupyterLab and run all cells. It reports test metrics and produces
    predicted-versus-actual plots, feature importance, and partial dependence.
+   The figures used in the report are saved to `reports/figures/`.
 
 ## Tests and code quality
 
@@ -91,6 +93,7 @@ notebooks/                EDA and model evaluation
 tests/                    Automated tests
 data/                     Downloaded and prepared data (contents not in git)
 models/                   Generated models and tuning results (not in git)
+reports/figures/          Report figures saved by the notebooks (not in git)
 ```
 
 ## Key design choices
@@ -104,3 +107,38 @@ models/                   Generated models and tuning results (not in git)
   evaluation, not training or tuning.
 
 ## AI use
+
+I used two AI tools: Claude Code (Anthropic) and GitHub Copilot in VS Code.
+
+- **Claude Code** acted as a tutor, planner and reviewer:
+  - **Before the analysis:** summarised the course materials into a checklist of
+    coding conventions; profiled candidate datasets to check the feasibility of
+    RECS 2020; looked up the data URLs and checksums.
+  - **Setup:** wrote the initial environment and tooling configuration
+    (`pixi.toml`, `pyproject.toml`, `.pre-commit-config.yaml`, `.gitattributes`).
+  - **Planning:** broke each phase into steps and proposed module structures
+    and test ideas. For analytical choices (cleaning rules, train/test split,
+    loss function, tuning grids) it laid out options and trade-offs; I made
+    the decisions.
+  - **Review and explanation:** after each step it reviewed my code and
+    reported issues, which I fixed myself. It explained error messages,
+    library behaviour and concepts, and explained my finished code back to me
+    to check my understanding.
+  - **README:** reviewed this README for accuracy and drafted parts of it,
+    including the description of the report figures and a first version of
+    this statement.
+  - **Anonymisation:** for blind grading, a short script it wrote removed the
+    git remote and reworded the GitHub merge-commit messages in the submitted
+    copy. Commit contents and dates are unchanged.
+- **GitHub Copilot:**
+  - **Completions:** short inline code completions while typing, most often
+    in the unit tests.
+  - **Commits:** on one early branch (`feature/eda-cleaning`) I asked Copilot
+    chat to run the git commits. It added `Co-authored-by: Copilot` lines,
+    which I removed; it did not edit code.
+
+I wrote the data-loading, cleaning, feature-engineering, modelling and
+evaluation code, the tests and the notebooks myself, step by step, as the
+commit history shows. The EDA questions, the analytical decisions, the
+interpretation of results and the report are my own. Every number and figure
+in the report is produced by code committed in this repository.
